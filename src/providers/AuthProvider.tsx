@@ -1,7 +1,15 @@
 import { createContext, useContext, useEffect, useState, ReactNode, useCallback } from 'react';
-import WebApp from '@twa-dev/sdk';
 import { supabase } from '../lib/supabase';
 import { Profile } from '../lib/types';
+
+// Объявляем тип для window.Telegram, чтобы TypeScript не ругался
+declare global {
+  interface Window {
+    Telegram?: {
+      WebApp: any;
+    };
+  }
+}
 
 interface AuthContextValue {
   profile: Profile | null;
@@ -49,14 +57,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     async function init() {
       try {
-        WebApp.ready();
-        WebApp.expand();
+        // Безопасно получаем объект Telegram WebApp
+        const tg = window.Telegram?.WebApp;
+        
+        if (!tg) {
+          setTgDebugInfo("Telegram: СКРИПТ НЕ ЗАГРУЖЕН (Браузер?)");
+          setLoading(false);
+          return;
+        }
 
-        const tgUser = WebApp.initDataUnsafe?.user;
+        // Инициализация
+        tg.ready();
+        tg.expand();
+
+        const tgUser = tg.initDataUnsafe?.user;
         if (tgUser) {
           setTgDebugInfo(`Telegram: OK (ID: ${tgUser.id})`);
         } else {
-          setTgDebugInfo(`Telegram: НЕТ ДАННЫХ (Браузер?)`);
+          setTgDebugInfo(`Telegram: НЕТ ДАННЫХ ПОЛЬЗОВАТЕЛЯ`);
         }
 
         const { data: { session }, error } = await supabase.auth.getSession();
@@ -78,7 +96,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchProfile]);
 
   async function signInWithTelegram() {
-    const tgUser = WebApp.initDataUnsafe.user;
+    const tg = window.Telegram?.WebApp;
+    const tgUser = tg?.initDataUnsafe?.user;
     if (!tgUser) return;
 
     const email = `tg_${tgUser.id}@arc.local`;
