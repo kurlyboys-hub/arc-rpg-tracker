@@ -11,7 +11,7 @@ const tabs = [
 
 export function TabBar({ active, onChange }: { active: string; onChange: (id: string) => void }) {
   return (
-    <nav className="fixed bottom-0 left-0 right-0 flex justify-around border-t border-slate-800 bg-slate-900/95 pb-safe pt-1 backdrop-blur">
+    <nav className="fixed bottom-0 left-0 right-0 flex justify-around border-t border-slate-800 bg-slate-900/95 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] backdrop-blur">
       {tabs.map(tab => {
         const Icon = tab.icon;
         const isActive = active === tab.id;

@@ -7,8 +7,9 @@ export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'home_cooked' | 'fastf
 
 export interface Profile {
   id: string;
-  telegram_id: number | null;
+  telegram_id: number | null; // <-- Должно быть только один раз!
   username: string;
+  camp_name: string;          // <-- Добавлено
   avatar_url: string | null;
   mode: Mode;
   room_id: string | null;
@@ -19,10 +20,10 @@ export interface Profile {
   crystals: number;
   hp: number;
   onboarding_completed: boolean;
- streak_days: number;
- is_league_public: boolean;
- is_pro: boolean; 
- is_admin: boolean;
+  streak_days: number;
+  is_league_public: boolean;
+  is_pro: boolean;
+  is_admin: boolean;
 }
 
 export interface Stats {
@@ -44,8 +45,8 @@ export interface Boss {
   deadline_days: number;
   summoned_at: string;
   is_defeated: boolean;
-  created_at: string;
   is_fled: boolean;
+  created_at: string;
 }
 
 export interface Quest {
@@ -57,8 +58,8 @@ export interface Quest {
   type: QuestType;
   stat_branch: StatBranch;
   gold_reward: number;
-  xp_reward: number;       // <-- ДОБАВЛЕНО
-  crystal_reward: number;  // <-- ДОБАВЛЕНО
+  xp_reward: number;
+  crystal_reward: number;
   is_completed: boolean;
   completed_at: string | null;
   due_date: string | null;
@@ -91,14 +92,7 @@ export interface AssetItem {
   price_gold: number;
   price_crystals: number;
 }
-export interface Transaction {
-  id: string;
-  profile_id: string;
-  amount_rub: number;
-  category: 'income' | 'impulse' | 'essentials';
-  description: string | null;
-  occurred_at: string;
-}
+
 export interface Duel {
   id: string;
   room_id: string;
@@ -109,4 +103,13 @@ export interface Duel {
   winner_id: string | null;
   created_at: string;
   finished_at: string | null;
+}
+
+export interface Transaction {
+  id: string;
+  profile_id: string;
+  amount_rub: number;
+  category: 'income' | 'impulse' | 'essentials';
+  description: string | null;
+  occurred_at: string;
 }

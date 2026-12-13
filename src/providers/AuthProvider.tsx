@@ -8,7 +8,6 @@ interface AuthContextValue {
   profile: Profile | null;
   loading: boolean;
   authError: string | null;
-  tgDebugInfo: string;
   signInWithTelegram: () => Promise<void>;
   signInFallback: (username: string, pin: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -22,7 +21,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [tgDebugInfo, setTgDebugInfo] = useState<string>("Проверка Telegram...");
 
   const fetchProfile = useCallback(async (userId?: string) => {
     try {
@@ -50,32 +48,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async function init() {
       try {
         const tg = window.Telegram?.WebApp;
-        if (!tg) {
-          setTgDebugInfo("Telegram: СКРИПТ НЕ ЗАГРУЖЕН");
-          setLoading(false);
-          return;
+        
+        if (tg) {
+          tg.ready();
+          tg.expand();
+          if (tg.requestFullscreen) tg.requestFullscreen(); // Фуллскрин для новых iPhone
         }
 
-        tg.ready();
-        tg.expand();
-
-        const tgUser = tg.initDataUnsafe?.user;
-        if (tgUser) setTgDebugInfo(`Telegram: OK (ID: ${tgUser.id})`);
-
+        const tgUser = tg?.initDataUnsafe?.user;
         const { data: { session } } = await supabase.auth.getSession();
+        
         if (session) {
           await fetchProfile();
           
-          // ВКЛЮЧАЕМ РЕАЛТАЙМ ДЛЯ ПРОФИЛЯ
+          // РЕАЛТАЙМ ПРОФИЛЯ (золото, админка обновляются сами)
           profileSubscription = supabase
             .channel('profile-changes')
             .on('postgres_changes', { 
               event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${session.user.id}` 
-            }, (payload) => {
-              setProfile(payload.new as Profile); // Мгновенно обновляем UI
-            })
+            }, (payload) => setProfile(payload.new as Profile))
             .subscribe();
-
         } else if (tgUser) {
           await signInWithTelegram();
         }
@@ -87,24 +79,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     void init();
 
-    return () => {
-      if (profileSubscription) supabase.removeChannel(profileSubscription);
-    };
+    return () => { if (profileSubscription) supabase.removeChannel(profileSubscription); };
   }, [fetchProfile]);
 
-  // ... (Остальные функции signInWithTelegram, signInFallback, signOut остаются без изменений из прошлого файла) ...
   async function signInWithTelegram() {
     const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
     if (!tgUser) return;
+    
     const email = `tg_${tgUser.id}@arc.local`;
     const password = `tg_${tgUser.id}_secret`;
+    
     let { data: authData, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
-      await supabase.auth.signUp({ email, password, options: { data: { username: tgUser.first_name || tgUser.username } } });
+      await supabase.auth.signUp({ 
+        email, password, 
+        options: { data: { username: tgUser.first_name || tgUser.username || `Hero_${tgUser.id}` } } 
+      });
       const { data: retryData } = await supabase.auth.signInWithPassword({ email, password });
       authData = retryData;
     }
-    if (authData?.user) await fetchProfile(authData.user.id);
+
+    if (authData?.user) {
+      await supabase.from('profiles').update({ 
+        telegram_id: tgUser.id,
+        username: tgUser.first_name || tgUser.username
+      }).eq('id', authData.user.id);
+      
+      await fetchProfile(authData.user.id);
+    }
   }
 
   async function signInFallback(username: string, pin: string) {
@@ -125,7 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ profile, loading, authError, tgDebugInfo, signInWithTelegram, signInFallback, signOut, refresh: () => fetchProfile() }}>
+    <AuthContext.Provider value={{ profile, loading, authError, signInWithTelegram, signInFallback, signOut, refresh: () => fetchProfile() }}>
       {children}
     </AuthContext.Provider>
   );
