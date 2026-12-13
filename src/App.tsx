@@ -23,7 +23,7 @@ export default function App() {
   if (needsOnboarding) return <Onboarding />;
 
   return (
-<div className="h-[100dvh] bg-slate-950 text-slate-100 pt-16 pb-[calc(80px+env(safe-area-inset-bottom))] overflow-y-auto">
+<div className="h-[100dvh] bg-slate-950 text-slate-100 pt-24 pb-[calc(80px+env(safe-area-inset-bottom))] overflow-y-auto">
       {tab === 'camp' && <CampScreen />}
       {tab === 'quests' && <QuestsScreen />}
       {tab === 'treasury' && <TreasuryScreen />}
