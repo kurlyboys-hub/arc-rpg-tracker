@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../providers/AuthProvider';
 import { Stats, AssetItem, IrlReward } from '../../lib/types';
-import { AssetPlaceholder } from '../../components/assets/AssetPlaceholder';
+import { GameImage } from '../../components/assets/GameImage';
 import { Button } from '../../components/ui/Button';
 import { Coins, Gem, Plus, ShoppingBag, Gift, X, Star, Flame } from 'lucide-react';
 
@@ -21,8 +21,13 @@ export function HeroScreen() {
   const [error, setError] = useState<string | null>(null);
   const [showNewReward, setShowNewReward] = useState(false);
 
+  const [heroAvatar, setHeroAvatar] = useState<string | undefined>();
+
   const loadData = useCallback(async () => {
     if (!profile) return;
+
+    const { data: heroData } = await supabase.from('assets').select('url').eq('key', 'hero_default').maybeSingle();
+    if (heroData) setHeroAvatar(heroData.url);
 
     let { data: statsData } = await supabase.from('stats').select('*').eq('profile_id', profile.id).maybeSingle();
     if (!statsData) {
@@ -69,14 +74,13 @@ export function HeroScreen() {
   return (
     <div className="p-4 space-y-4">
       <div className="flex items-center gap-4">
-        <AssetPlaceholder type="hero" size={96} />
+        <GameImage url={heroAvatar} type="hero" size={96} />
         <div>
           <h2 className="text-lg font-bold">{profile?.username}</h2>
           <p className="text-sm text-slate-400">Уровень приключенца</p>
         </div>
       </div>
 
-      {/* БЛОК СТРИКА */}
       <section className="rounded-2xl bg-gradient-to-r from-orange-500/20 to-red-500/10 p-4 border border-orange-500/20 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-orange-500/20 rounded-xl">
@@ -92,15 +96,12 @@ export function HeroScreen() {
         </div>
       </section>
 
-      {/* Характеристики с уровнями */}
       <section className="rounded-2xl bg-slate-800 p-4 space-y-4">
         <h3 className="font-semibold">Характеристики</h3>
-        
         {stats && (Object.keys(STAT_LABELS) as Array<keyof Stats>).map(key => {
           const xp = stats[key];
           const level = Math.floor(xp / 10) + 1;
           const progress = (xp % 10) * 10;
-          const isBonusActive = level >= 5 && level % 5 === 0; 
 
           return (
             <div key={key} className="space-y-1">
@@ -122,7 +123,6 @@ export function HeroScreen() {
 
       {error && <div className="rounded-lg border border-red-800 bg-red-950/50 p-2 text-xs text-red-300">{error}</div>}
 
-      {/* Лавка: Золото */}
       <section className="rounded-2xl bg-slate-800 p-4 space-y-3">
         <div>
           <h3 className="flex items-center gap-2 font-semibold text-amber-400"><ShoppingBag size={16} /> Лавка · За золото</h3>
@@ -134,18 +134,19 @@ export function HeroScreen() {
             const affordable = (profile?.gold ?? 0) >= a.price_gold;
             return (
               <button key={a.id} onClick={() => buyCosmetic(a.id)} disabled={owned || !affordable || busy === a.id}
-                className={`rounded-lg p-3 text-left text-xs ${owned ? 'bg-slate-900 text-slate-600' : affordable ? 'bg-slate-700 text-slate-100 hover:bg-slate-600' : 'bg-slate-900 text-slate-600'}`}>
-                <div className="font-medium">{a.key}</div>
+                className={`flex flex-col items-center rounded-lg p-3 text-center text-xs transition-colors ${owned ? 'bg-slate-900 text-slate-600' : affordable ? 'bg-slate-700 text-slate-100 hover:bg-slate-600' : 'bg-slate-900 text-slate-600'}`}>
+                
+                <GameImage url={a.url} type="skin" size={64} className="mb-2" />
+                
+                <div className="font-medium truncate w-full">{a.key}</div>
                 <div className="mt-1 flex items-center gap-1 text-amber-400"><Coins size={10} /> {a.price_gold}</div>
                 {owned && <div className="mt-1 text-emerald-400">куплено</div>}
               </button>
             );
           })}
-          {assets.length === 0 && <p className="col-span-2 text-xs text-slate-500">Владелец ещё не добавил косметику в assets.</p>}
         </div>
       </section>
 
-      {/* Лавка: Кристаллы */}
       <section className="rounded-2xl bg-slate-800 p-4 space-y-3">
         <div className="flex items-start justify-between">
           <div>
