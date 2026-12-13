@@ -90,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void init();
   }, [fetchProfile]);
 
-  async function signInWithTelegram() {
+    async function signInWithTelegram() {
     const tgUser = WebApp.initDataUnsafe.user;
     if (!tgUser) return;
 
@@ -101,7 +101,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     
     if (error) {
       console.log("Пользователь не найден, регистрируем нового...");
-      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+      // Убрали data: signUpData отсюда
+      const { error: signUpError } = await supabase.auth.signUp({
         email,
         password,
         options: { data: { username: tgUser.first_name || tgUser.username || `Hero_${tgUser.id}` } },
