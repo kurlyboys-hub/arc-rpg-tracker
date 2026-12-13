@@ -20,18 +20,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchProfile = useCallback(async () => {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) {
+  const fetchProfile = useCallback(async (userId?: string) => {
+    const uid = userId || (await supabase.auth.getSession()).data.session?.user.id;
+    
+    if (!uid) {
       setProfile(null);
       return;
     }
 
-    // 1. Пытаемся получить профиль. maybeSingle() вернет null, если его нет (без ошибки 406)
     const { data: existingProfile } = await supabase
       .from('profiles')
       .select('*')
-      .eq('id', session.user.id)
+      .eq('id', uid)
       .maybeSingle();
 
     if (existingProfile) {
@@ -39,43 +39,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    // 2. Если профиля нет (старый пользователь после сброса БД) — создаем его вручную
-    const { data: newProfile, error: createError } = await supabase
+    // Если профиля нет — создаем (для старых пользователей)
+    const { data: newProfile } = await supabase
       .from('profiles')
-      .insert({
-        id: session.user.id,
-        username: session.user.user_metadata?.username || session.user.email?.split('@')[0] || 'Adventurer',
-      })
+      .insert({ id: uid, username: 'Hero_' + uid.slice(0, 4) })
       .select()
       .single();
 
-    if (createError) {
-      console.error("Не удалось создать профиль:", createError);
-      // Если профиль уже создан параллельным запросом, пробуем прочитать его снова
-      const { data: retryProfile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', session.user.id)
-        .maybeSingle();
-      if (retryProfile) setProfile(retryProfile);
-    } else {
+    if (newProfile) {
       setProfile(newProfile);
-      // Создаем стартовые статы для нового профиля
-      await supabase.from('stats').insert({ profile_id: session.user.id });
+      await supabase.from('stats').insert({ profile_id: uid });
     }
   }, []);
 
   useEffect(() => {
     async function init() {
+      // 1. Инициализируем Telegram SDK
+      WebApp.ready();
+      WebApp.expand();
+
+      const tgUser = WebApp.initDataUnsafe?.user;
+      console.log("Telegram User Data:", tgUser); // <-- Смотри сюда в консоли браузера!
+
+      // 2. Проверяем наличие сессии Supabase
       const { data: { session } } = await supabase.auth.getSession();
+      
       if (session) {
         await fetchProfile();
-      } else {
-        const tgUser = WebApp.initDataUnsafe?.user;
-        if (tgUser) {
-          await signInWithTelegram();
-        }
+      } else if (tgUser) {
+        // 3. Если есть юзер в ТГ, но нет сессии — логиним
+        await signInWithTelegram();
       }
+      
       setLoading(false);
     }
     void init();
@@ -83,23 +78,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function signInWithTelegram() {
     const tgUser = WebApp.initDataUnsafe.user;
-    if (!tgUser) throw new Error('No Telegram user');
+    if (!tgUser) {
+      console.warn("Нет данных от Telegram. Открыто в браузере?");
+      return;
+    }
+
     const email = `tg_${tgUser.id}@arc.local`;
     const password = `tg_${tgUser.id}_secret`;
+
     let { error } = await supabase.auth.signInWithPassword({ email, password });
+    
     if (error) {
-      await supabase.auth.signUp({ email, password, options: { data: { username: tgUser.first_name || tgUser.username || `Hero_${tgUser.id}` } } });
+      // Если аккаунта нет — регистрируем
+      const { error: signUpError } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { data: { username: tgUser.first_name || tgUser.username || `Hero_${tgUser.id}` } },
+      });
+      if (signUpError) {
+        console.error("Ошибка регистрации:", signUpError);
+        return;
+      }
       await supabase.auth.signInWithPassword({ email, password });
     }
+    
     await fetchProfile();
   }
 
   async function signInFallback(username: string, pin: string) {
     const email = `${username}@arc.local`;
-    let { error } = await supabase.auth.signInWithPassword({ email, password: pin });
+    const password = pin;
+
+    let { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
-      await supabase.auth.signUp({ email, password: pin, options: { data: { username } } });
-      await supabase.auth.signInWithPassword({ email, password: pin });
+      const { error: signUpError } = await supabase.auth.signUp({
+        email, password, options: { data: { username } },
+      });
+      if (signUpError) throw signUpError;
+      await supabase.auth.signInWithPassword({ email, password });
     }
     await fetchProfile();
   }
@@ -110,7 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ profile, loading, signInWithTelegram, signInFallback, signOut, refresh: fetchProfile }}>
+    <AuthContext.Provider value={{ profile, loading, signInWithTelegram, signInFallback, signOut, refresh: () => fetchProfile() }}>
       {children}
     </AuthContext.Provider>
   );
