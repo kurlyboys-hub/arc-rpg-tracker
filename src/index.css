@@ -1,10 +1,9 @@
 html, body {
-  height: 100vh;
-  height: 100dvh;
-  overflow: hidden;
+  height: 100%;
   padding: 0;
   margin: 0;
   background-color: #020617;
+  overscroll-behavior-y: none; /* Убирает оттягивание страницы на iPhone */
 }
 @tailwind base;
 @tailwind components;

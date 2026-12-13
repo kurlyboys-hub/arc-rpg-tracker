@@ -52,16 +52,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (tg) {
           tg.ready();
           tg.expand();
-          if (tg.requestFullscreen) tg.requestFullscreen(); // Фуллскрин для новых iPhone
+          if (tg.requestFullscreen) tg.requestFullscreen();
         }
 
         const tgUser = tg?.initDataUnsafe?.user;
         const { data: { session } } = await supabase.auth.getSession();
         
         if (session) {
-          await fetchProfile();
+          // Синхронизация Telegram ID (если зашел через Telegram, но айди не записался)
+          if (tgUser) {
+            const { data: profileData } = await supabase.from('profiles').select('telegram_id').eq('id', session.user.id).single();
+            if (!profileData?.telegram_id) {
+              await supabase.from('profiles').update({ telegram_id: tgUser.id }).eq('id', session.user.id);
+            }
+          }
+
+          await fetchProfile(session.user.id);
           
-          // РЕАЛТАЙМ ПРОФИЛЯ (золото, админка обновляются сами)
           profileSubscription = supabase
             .channel('profile-changes')
             .on('postgres_changes', { 

@@ -5,7 +5,7 @@ import { Quest, QuestType, StatBranch } from '../../lib/types';
 import { Button } from '../../components/ui/Button';
 import {
   CheckCircle, Circle, Coins, Plus, X, Gem, Star,
-  Dumbbell, Brain, Flame, Wallet, Sparkles,
+  Dumbbell, Brain, Flame, Wallet, Sparkles, Trash2
 } from 'lucide-react';
 
 const BRANCHES: { key: StatBranch; label: string; icon: typeof Dumbbell }[] = [
@@ -17,31 +17,11 @@ const BRANCHES: { key: StatBranch; label: string; icon: typeof Dumbbell }[] = [
 ];
 
 const TEMPLATES: Record<StatBranch, { title: string; gold: number; xp: number }[]> = {
-  endurance: [
-    { title: 'Утренняя зарядка 15 мин', gold: 10, xp: 5 },
-    { title: 'Прогулка 30 минут',        gold: 10, xp: 5 },
-    { title: '10 000 шагов',             gold: 15, xp: 10 },
-  ],
-  intellect: [
-    { title: 'Чтение 20 минут',          gold: 10, xp: 5 },
-    { title: 'Урок иностранного',        gold: 15, xp: 10 },
-    { title: 'Разобрать одну тему',      gold: 10, xp: 5 },
-  ],
-  will: [
-    { title: 'План на день',             gold: 10, xp: 5 },
-    { title: 'Без соцсетей до 12:00',    gold: 15, xp: 10 },
-    { title: 'Лечь до 23:00',            gold: 10, xp: 5 },
-  ],
-  treasury: [
-    { title: 'Записать все траты',       gold: 10, xp: 5 },
-    { title: 'Проверить бюджет',         gold: 10, xp: 5 },
-    { title: 'Отложить 10% дохода',      gold: 15, xp: 10 },
-  ],
-  charisma: [
-    { title: 'Комплимент партнёру',      gold: 10, xp: 5 },
-    { title: 'Сообщение близкому',       gold: 10, xp: 5 },
-    { title: 'Час без телефона вдвоём',  gold: 15, xp: 10 },
-  ],
+  endurance: [{ title: 'Утренняя зарядка', gold: 10, xp: 5 }, { title: '10 000 шагов', gold: 15, xp: 10 }],
+  intellect: [{ title: 'Чтение 20 минут', gold: 10, xp: 5 }, { title: 'Урок иностранного', gold: 15, xp: 10 }],
+  will: [{ title: 'План на день', gold: 10, xp: 5 }, { title: 'Лечь до 23:00', gold: 10, xp: 5 }],
+  treasury: [{ title: 'Записать траты', gold: 10, xp: 5 }, { title: 'Проверить бюджет', gold: 10, xp: 5 }],
+  charisma: [{ title: 'Комплимент партнёру', gold: 10, xp: 5 }, { title: 'Час без телефона', gold: 15, xp: 10 }],
 };
 
 export function QuestsScreen() {
@@ -58,8 +38,12 @@ export function QuestsScreen() {
     if (!profile) return;
     let query = supabase.from('quests').select('*').eq('type', filter);
 
-    if (filter === 'daily') query = query.eq('profile_id', profile.id).eq('due_date', today);
-    else if (filter === 'errand') query = query.eq('profile_id', profile.id);
+    if (filter === 'daily') {
+      // Показываем квесты на сегодня ИЛИ повторяющиеся
+      query = query.eq('profile_id', profile.id).or(`due_date.eq.${today},repeat_type.neq.none`);
+    } else if (filter === 'errand') {
+      query = query.eq('profile_id', profile.id);
+    }
 
     const { data, error: qerr } = await query.order('created_at', { ascending: false });
     if (qerr) { setError(qerr.message); return; }
@@ -84,7 +68,16 @@ export function QuestsScreen() {
     } catch (e: any) { setError(e.message || 'Ошибка'); } finally { setBusy(null); }
   }
 
-  async function createQuest(input: { title: string; branch: StatBranch; gold: number; xp: number; crystals: number; type: QuestType; }) {
+  async function deleteQuest(id: string) {
+    if (!confirm('Удалить этот квест?')) return;
+    setBusy(id);
+    try {
+      await supabase.from('quests').delete().eq('id', id);
+      await loadQuests();
+    } catch (e: any) { setError(e.message || 'Ошибка удаления'); } finally { setBusy(null); }
+  }
+
+  async function createQuest(input: { title: string; branch: StatBranch; gold: number; xp: number; crystals: number; type: QuestType; repeat: string; }) {
     if (!profile) return;
     const payload = {
       profile_id: profile.id,
@@ -92,6 +85,7 @@ export function QuestsScreen() {
       title: input.title, type: input.type, stat_branch: input.branch,
       gold_reward: input.gold, xp_reward: input.xp, crystal_reward: input.crystals,
       due_date: input.type === 'daily' ? today : null,
+      repeat_type: input.repeat,
     };
     const { error: ierr } = await supabase.from('quests').insert(payload);
     if (ierr) throw new Error(ierr.message);
@@ -113,7 +107,6 @@ export function QuestsScreen() {
       </div>
 
       {error && <div className="rounded-lg border border-red-800 bg-red-950/50 p-2 text-xs text-red-300">{error}</div>}
-
       {quests.length === 0 && <p className="py-8 text-center text-sm text-slate-500">Пусто. Создайте квест.</p>}
 
       <div className="space-y-2">
@@ -128,8 +121,12 @@ export function QuestsScreen() {
                 <span className="flex items-center gap-1 text-amber-400"><Coins size={12} /> +{q.gold_reward}</span>
                 <span className="flex items-center gap-1 text-amber-200"><Star size={12} /> +{q.xp_reward} XP</span>
                 {q.crystal_reward > 0 && <span className="flex items-center gap-1 text-cyan-400"><Gem size={12} /> +{q.crystal_reward}</span>}
+                {q.repeat_type !== 'none' && <span className="text-slate-500 text-[10px] ml-auto border border-slate-600 px-1 rounded">Повтор</span>}
               </div>
             </div>
+            <button onClick={() => deleteQuest(q.id)} disabled={busy === q.id} className="text-slate-600 hover:text-red-400 p-2">
+              <Trash2 size={16} />
+            </button>
           </div>
         ))}
       </div>
@@ -139,24 +136,23 @@ export function QuestsScreen() {
   );
 }
 
-function CreateQuestModal({ defaultType, onClose, onCreate }: { defaultType: QuestType; onClose: () => void; onCreate: (input: { title: string; branch: StatBranch; gold: number; xp: number; crystals: number; type: QuestType; }) => Promise<void>; }) {
+function CreateQuestModal({ defaultType, onClose, onCreate }: { defaultType: QuestType; onClose: () => void; onCreate: (input: any) => Promise<void>; }) {
   const [title, setTitle] = useState('');
   const [branch, setBranch] = useState<StatBranch>('endurance');
   const [gold, setGold] = useState(10);
   const [xp, setXp] = useState(5);
   const [crystals, setCrystals] = useState(0);
   const [type, setType] = useState<QuestType>(defaultType);
+  const [repeat, setRepeat] = useState('none'); // none, daily, weekdays, weekends
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function applyTemplate(t: { title: string; gold: number; xp: number }) {
-    setTitle(t.title); setGold(t.gold); setXp(t.xp);
-  }
+  function applyTemplate(t: any) { setTitle(t.title); setGold(t.gold); setXp(t.xp); }
 
   async function submit() {
     if (!title.trim()) { setError('Введите название'); return; }
     setBusy(true);
-    try { await onCreate({ title: title.trim(), branch, gold, xp, crystals, type }); } 
+    try { await onCreate({ title: title.trim(), branch, gold, xp, crystals, type, repeat }); } 
     catch (e: any) { setError(e.message || 'Ошибка'); } finally { setBusy(false); }
   }
 
@@ -177,7 +173,7 @@ function CreateQuestModal({ defaultType, onClose, onCreate }: { defaultType: Que
           ))}
         </div>
 
-        <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Название квеста" className="mb-3 w-full rounded-lg bg-slate-800 p-3 text-sm outline-none focus:ring-1 focus:ring-amber-500" />
+        <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Название квеста" className="mb-3 w-full rounded-lg bg-slate-800 p-3 text-sm outline-none" />
 
         <div className="mb-3 grid grid-cols-5 gap-1">
           {BRANCHES.map(b => (
@@ -197,19 +193,22 @@ function CreateQuestModal({ defaultType, onClose, onCreate }: { defaultType: Que
           ))}
         </div>
 
+        {type === 'daily' && (
+          <div className="mb-3">
+            <p className="text-xs text-slate-400 mb-1">Повторять:</p>
+            <select value={repeat} onChange={e => setRepeat(e.target.value)} className="w-full rounded-lg bg-slate-800 p-2 text-sm text-white outline-none">
+              <option value="none">Один раз</option>
+              <option value="daily">Каждый день</option>
+              <option value="weekdays">Только будни (Пн-Пт)</option>
+              <option value="weekends">Только выходные (Сб-Вс)</option>
+            </select>
+          </div>
+        )}
+
         <div className="mb-3 grid grid-cols-3 gap-2">
-          <div>
-            <span className="text-xs text-slate-400">Золото</span>
-            <input type="number" min={1} value={gold} onChange={e => setGold(parseInt(e.target.value) || 1)} className="w-full rounded-lg bg-slate-800 p-2 text-sm mt-1" />
-          </div>
-          <div>
-            <span className="text-xs text-slate-400">Опыт (XP)</span>
-            <input type="number" min={1} value={xp} onChange={e => setXp(parseInt(e.target.value) || 1)} className="w-full rounded-lg bg-slate-800 p-2 text-sm mt-1" />
-          </div>
-          <div>
-            <span className="text-xs text-slate-400">Кристаллы</span>
-            <input type="number" min={0} value={crystals} onChange={e => setCrystals(parseInt(e.target.value) || 0)} className="w-full rounded-lg bg-slate-800 p-2 text-sm mt-1" />
-          </div>
+          <div><span className="text-xs text-slate-400">Золото</span><input type="number" min={1} value={gold} onChange={e => setGold(parseInt(e.target.value) || 1)} className="w-full rounded-lg bg-slate-800 p-2 text-sm mt-1" /></div>
+          <div><span className="text-xs text-slate-400">Опыт (XP)</span><input type="number" min={1} value={xp} onChange={e => setXp(parseInt(e.target.value) || 1)} className="w-full rounded-lg bg-slate-800 p-2 text-sm mt-1" /></div>
+          <div><span className="text-xs text-slate-400">Кристаллы</span><input type="number" min={0} value={crystals} onChange={e => setCrystals(parseInt(e.target.value) || 0)} className="w-full rounded-lg bg-slate-800 p-2 text-sm mt-1" /></div>
         </div>
 
         {error && <p className="mb-2 text-xs text-red-400">{error}</p>}

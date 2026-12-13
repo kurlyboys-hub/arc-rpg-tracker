@@ -65,6 +65,7 @@ export interface Quest {
   due_date: string | null;
   photo_proof_url: string | null;
   created_at: string;
+  repeat_type: string;
 }
 
 export interface NutritionEntry {
