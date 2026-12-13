@@ -6,6 +6,8 @@ import { Profile } from '../lib/types';
 interface AuthContextValue {
   profile: Profile | null;
   loading: boolean;
+  authError: string | null;
+  tgDebugInfo: string;
   signInWithTelegram: () => Promise<void>;
   signInFallback: (username: string, pin: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -18,79 +20,64 @@ export const useAuth = () => useContext(AuthContext);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [tgDebugInfo, setTgDebugInfo] = useState<string>("Проверка Telegram...");
 
   const fetchProfile = useCallback(async (userId?: string) => {
     try {
       const uid = userId || (await supabase.auth.getSession()).data.session?.user.id;
-      if (!uid) {
-        setProfile(null);
-        return;
-      }
+      if (!uid) { setProfile(null); return; }
 
-      const { data: existingProfile, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', uid)
-        .maybeSingle();
+      const { data: existingProfile, error } = await supabase.from('profiles').select('*').eq('id', uid).maybeSingle();
+      if (error) throw new Error("Ошибка БД: " + error.message);
 
-      if (error) console.error("Ошибка загрузки профиля:", error);
+      if (existingProfile) { setProfile(existingProfile); return; }
 
-      if (existingProfile) {
-        setProfile(existingProfile);
-        return;
-      }
-
-      // Если профиля нет — создаем (для старых пользователей)
-      const { data: newProfile, error: createError } = await supabase
-        .from('profiles')
-        .insert({ id: uid, username: 'Hero_' + uid.slice(0, 4) })
-        .select()
-        .single();
-
-      if (createError) console.error("Ошибка создания профиля:", createError);
-
+      const { data: newProfile, error: createError } = await supabase.from('profiles').insert({ id: uid, username: 'Hero_' + uid.slice(0, 4) }).select().single();
+      if (createError) throw new Error("Ошибка создания профиля: " + createError.message);
+      
       if (newProfile) {
         setProfile(newProfile);
         await supabase.from('stats').insert({ profile_id: uid });
       }
-    } catch (err) {
-      console.error("Критическая ошибка в fetchProfile:", err);
+    } catch (err: any) {
+      console.error("fetchProfile error:", err);
+      setAuthError(err.message);
     }
   }, []);
 
   useEffect(() => {
     async function init() {
-      console.log("Запуск инициализации...");
-      
       try {
         WebApp.ready();
         WebApp.expand();
 
         const tgUser = WebApp.initDataUnsafe?.user;
-        console.log("Telegram User:", tgUser);
+        if (tgUser) {
+          setTgDebugInfo(`Telegram: OK (ID: ${tgUser.id})`);
+        } else {
+          setTgDebugInfo(`Telegram: НЕТ ДАННЫХ (Браузер?)`);
+        }
 
         const { data: { session }, error } = await supabase.auth.getSession();
-        if (error) console.error("Ошибка Supabase сессии:", error);
+        if (error) throw new Error("Ошибка сессии Supabase: " + error.message);
         
         if (session) {
-          console.log("Есть активная сессия Supabase");
           await fetchProfile();
         } else if (tgUser) {
-          console.log("Сессии нет, но есть Telegram User. Пробуем войти...");
           await signInWithTelegram();
-        } else {
-          console.log("Нет ни сессии, ни Telegram User. Показываем форму входа.");
         }
-      } catch (err) {
-        console.error("Ошибка при инициализации:", err);
+      } catch (err: any) {
+        console.error("Init error:", err);
+        setAuthError(err.message);
       } finally {
-        setLoading(false); // <-- ЭТО ГЛАВНОЕ! Выключаем загрузку при любом исходе
+        setLoading(false);
       }
     }
     void init();
   }, [fetchProfile]);
 
-    async function signInWithTelegram() {
+  async function signInWithTelegram() {
     const tgUser = WebApp.initDataUnsafe.user;
     if (!tgUser) return;
 
@@ -100,30 +87,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let { data: authData, error } = await supabase.auth.signInWithPassword({ email, password });
     
     if (error) {
-      console.log("Пользователь не найден, регистрируем нового...");
-      // Убрали data: signUpData отсюда
       const { error: signUpError } = await supabase.auth.signUp({
         email,
         password,
         options: { data: { username: tgUser.first_name || tgUser.username || `Hero_${tgUser.id}` } },
       });
       
-      if (signUpError) {
-        console.error("Ошибка регистрации:", signUpError);
-        return;
-      }
+      if (signUpError) throw new Error("Ошибка регистрации: " + signUpError.message);
 
-      // Повторный вход после регистрации
       const { data: retryData, error: retryError } = await supabase.auth.signInWithPassword({ email, password });
-      if (retryError) {
-        console.error("Ошибка входа после регистрации:", retryError);
-        return;
-      }
+      if (retryError) throw new Error("Ошибка входа: " + retryError.message);
       authData = retryData;
     }
     
     if (authData?.user) {
-      console.log("Успешный вход, грузим профиль...");
       await fetchProfile(authData.user.id);
     }
   }
@@ -131,13 +108,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function signInFallback(username: string, pin: string) {
     const email = `${username}@arc.local`;
     const password = pin;
+    setAuthError(null);
 
     let { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
-      const { error: signUpError } = await supabase.auth.signUp({
-        email, password, options: { data: { username } },
-      });
-      if (signUpError) throw signUpError;
+      const { error: signUpError } = await supabase.auth.signUp({ email, password, options: { data: { username } } });
+      if (signUpError) throw new Error(signUpError.message);
       await supabase.auth.signInWithPassword({ email, password });
     }
     await fetchProfile();
@@ -149,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ profile, loading, signInWithTelegram, signInFallback, signOut, refresh: () => fetchProfile() }}>
+    <AuthContext.Provider value={{ profile, loading, authError, tgDebugInfo, signInWithTelegram, signInFallback, signOut, refresh: () => fetchProfile() }}>
       {children}
     </AuthContext.Provider>
   );
