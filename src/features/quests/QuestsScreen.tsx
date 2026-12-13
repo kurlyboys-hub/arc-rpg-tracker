@@ -5,7 +5,7 @@ import { Quest, QuestType, StatBranch } from '../../lib/types';
 import { Button } from '../../components/ui/Button';
 import {
   CheckCircle, Circle, Coins, Plus, X, Gem, Star,
-  Dumbbell, Brain, Flame, Wallet, Sparkles, Camera,
+  Dumbbell, Brain, Flame, Wallet, Sparkles,
 } from 'lucide-react';
 
 const BRANCHES: { key: StatBranch; label: string; icon: typeof Dumbbell }[] = [

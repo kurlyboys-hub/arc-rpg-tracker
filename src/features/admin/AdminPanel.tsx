@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { Button } from '../../components/ui/Button';
-import { X, Image as ImageIcon, Coins, Gem, Swords, ShieldAlert } from 'lucide-react';
+import { X, Image as ImageIcon, Coins, Gem, ShieldAlert } from 'lucide-react';
 
 export function AdminPanel({ onClose }: { onClose: () => void }) {
   const [assets, setAssets] = useState<{ id: string; key: string; url: string }[]>([]);

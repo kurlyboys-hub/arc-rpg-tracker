@@ -17,7 +17,7 @@ export function TreasuryScreen() {
   const [totalExpense, setTotalExpense] = useState(0);
 
   const [modalMode, setModalMode] = useState<'income' | 'expense' | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!profile) return;
